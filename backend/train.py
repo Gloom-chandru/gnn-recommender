@@ -213,17 +213,27 @@ def train(
     user_items = build_user_item_dict(train_interactions)
     item_ids = list(item_map.values())
 
-    # Create model
-    model_kwargs = {
-        "emb_dim": _emb_dim,
-        "hidden_dim": _hidden_dim,
-        "out_dim": _out_dim,
-        "num_heads": _num_heads,
-        "num_layers": _num_layers,
-        "dropout": _dropout,
-    }
+    # Create model — each architecture accepts different kwargs
     if _model_type == "lightgcn":
         model_kwargs = {"emb_dim": _emb_dim, "num_layers": _num_layers, "dropout": _dropout}
+    elif _model_type == "ngcf":
+        model_kwargs = {
+            "emb_dim": _emb_dim,
+            "hidden_dim": _hidden_dim,
+            "out_dim": _out_dim,
+            "num_layers": _num_layers,
+            "dropout": _dropout,
+        }
+    else:
+        # GAT and GraphSAGE
+        model_kwargs = {
+            "emb_dim": _emb_dim,
+            "hidden_dim": _hidden_dim,
+            "out_dim": _out_dim,
+            "num_heads": _num_heads,
+            "num_layers": _num_layers,
+            "dropout": _dropout,
+        }
 
     model = create_model(_model_type, num_nodes, **model_kwargs)
     optimizer = torch.optim.Adam(

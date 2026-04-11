@@ -46,7 +46,7 @@ class Settings(BaseSettings):
     grad_clip_norm: float = 1.0
 
     # ── Model Architecture ───────────────────────────────────────────
-    model_type: Literal["gat", "lightgcn", "graphsage"] = "gat"
+    model_type: Literal["gat", "lightgcn", "graphsage", "ngcf"] = "gat"
     embedding_dim: int = 64
     hidden_dim: int = 64
     output_dim: int = 32

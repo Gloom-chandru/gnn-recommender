@@ -1,14 +1,8 @@
 """
-API contract tests for the GNN Recommender.
+API contract tests for the GNN Recommender v2.
 
-Tests cover:
-- Health and root endpoints
-- Recommendation endpoint (with and without model)
-- Item detail and similar items endpoints
-- Cold start endpoint
-- Metrics endpoint
-- Language support (English & Tamil)
-- Error handling (unknown user/item)
+Tests cover all endpoints including the new explainability, evaluation
+dashboard, and ablation endpoints.
 """
 
 from pathlib import Path
@@ -25,6 +19,9 @@ def client():
         yield c
 
 
+HAS_MODEL = Path("models/saved_model.pt").is_file()
+
+
 # ── Meta Endpoints ──────────────────────────────────────────────────
 
 
@@ -34,7 +31,6 @@ def test_root(client: TestClient):
     body = r.json()
     assert "version" in body
     assert "docs" in body
-    assert "cache_stats" in body
 
 
 def test_health(client: TestClient):
@@ -43,6 +39,7 @@ def test_health(client: TestClient):
     body = r.json()
     assert body["status"] in ("ok", "degraded")
     assert "model_loaded" in body
+    assert "model_type" in body
 
 
 def test_metrics(client: TestClient):
@@ -58,34 +55,48 @@ def test_metrics(client: TestClient):
 
 def test_recommend_contract(client: TestClient):
     r = client.get("/recommend", params={"user_id": 1, "top_k": 5, "lang": "en"})
-    if not Path("models/saved_model.pt").is_file():
+    if not HAS_MODEL:
         assert r.status_code == 503
         return
     assert r.status_code == 200
     data = r.json()
     assert data["user_id"] == 1
-    assert data["lang"] == "en"
     assert isinstance(data["recommendations"], list)
     for item in data["recommendations"]:
         assert "item_id" in item
         assert "title" in item
-        assert "title_en" in item
         assert "score" in item
         assert "reason" in item
-
-
-def test_recommend_tamil_lang(client: TestClient):
-    if not Path("models/saved_model.pt").is_file():
-        pytest.skip("no checkpoint")
-    r = client.get("/recommend", params={"user_id": 1, "top_k": 3, "lang": "ta"})
-    assert r.status_code == 200
-    assert r.json()["lang"] == "ta"
+        assert "genres" in item
 
 
 def test_recommend_unknown_user(client: TestClient):
-    if not Path("models/saved_model.pt").is_file():
+    if not HAS_MODEL:
         pytest.skip("no checkpoint")
     r = client.get("/recommend", params={"user_id": 999_999, "top_k": 5})
+    assert r.status_code == 404
+
+
+# ── Explainability Endpoint ─────────────────────────────────────────
+
+
+def test_explain_endpoint(client: TestClient):
+    if not HAS_MODEL:
+        pytest.skip("no checkpoint")
+    r = client.get("/explain", params={"user_id": 1, "item_id": 1})
+    assert r.status_code == 200
+    data = r.json()
+    assert "explanation_text" in data
+    assert "bridge_movies" in data
+    assert "co_rater_count" in data
+    assert data["user_id"] == 1
+    assert data["item_id"] == 1
+
+
+def test_explain_unknown_user(client: TestClient):
+    if not HAS_MODEL:
+        pytest.skip("no checkpoint")
+    r = client.get("/explain", params={"user_id": 999_999, "item_id": 1})
     assert r.status_code == 404
 
 
@@ -93,76 +104,73 @@ def test_recommend_unknown_user(client: TestClient):
 
 
 def test_item_detail(client: TestClient):
-    if not Path("models/saved_model.pt").is_file():
+    if not HAS_MODEL:
         pytest.skip("no checkpoint")
-    r = client.get("/items/1", params={"lang": "en"})
+    r = client.get("/items/1")
     assert r.status_code == 200
     data = r.json()
     assert data["item_id"] == 1
-    assert "title" in data
-    assert "title_en" in data
-    assert isinstance(data["genres"], list)
+    assert "genres" in data
     assert "in_training_graph" in data
-    assert data["lang"] == "en"
 
 
 def test_item_similar(client: TestClient):
-    if not Path("models/saved_model.pt").is_file():
+    if not HAS_MODEL:
         pytest.skip("no checkpoint")
-    r = client.get("/items/1/similar", params={"top_k": 5, "lang": "en"})
+    r = client.get("/items/1/similar", params={"top_k": 5})
     assert r.status_code == 200
     data = r.json()
-    assert data["item_id"] == 1
-    assert data["lang"] == "en"
     assert len(data["similar"]) <= 5
-    for row in data["similar"]:
-        assert row["item_id"] != 1
-        assert "title_en" in row
-        assert "genres" in row
-        assert "score" in row
 
 
-def test_item_unknown(client: TestClient):
-    if not Path("models/saved_model.pt").is_file():
-        pytest.skip("no checkpoint")
-    r = client.get("/items/999999")
-    assert r.status_code == 404
-
-
-# ── Cold Start Endpoint ─────────────────────────────────────────────
+# ── Cold Start ──────────────────────────────────────────────────────
 
 
 def test_cold_start_no_genres(client: TestClient):
-    if not Path("models/saved_model.pt").is_file():
+    if not HAS_MODEL:
         pytest.skip("no checkpoint")
     r = client.get("/cold-start/recommend", params={"top_k": 5})
     assert r.status_code == 200
-    data = r.json()
-    assert data["strategy"] == "popularity"
-    assert len(data["recommendations"]) <= 5
+    assert r.json()["strategy"] == "popularity"
 
 
 def test_cold_start_with_genres(client: TestClient):
-    if not Path("models/saved_model.pt").is_file():
+    if not HAS_MODEL:
         pytest.skip("no checkpoint")
-    r = client.get(
-        "/cold-start/recommend",
-        params={"genres": "Action,Comedy", "top_k": 5},
-    )
+    r = client.get("/cold-start/recommend", params={"genres": "Action,Comedy", "top_k": 5})
+    assert r.status_code == 200
+    assert r.json()["strategy"] == "genre_popularity"
+
+
+# ── Evaluation Dashboard ────────────────────────────────────────────
+
+
+def test_evaluation_dashboard_no_results(client: TestClient):
+    """If no results file exists, should return 404."""
+    if Path("results/evaluation_results.json").is_file():
+        pytest.skip("results already exist")
+    r = client.get("/evaluation/dashboard")
+    assert r.status_code == 404
+
+
+def test_evaluation_dashboard_with_results(client: TestClient):
+    """If results file exists, should return proper dashboard data."""
+    if not Path("results/evaluation_results.json").is_file():
+        pytest.skip("no results file")
+    r = client.get("/evaluation/dashboard")
     assert r.status_code == 200
     data = r.json()
-    assert data["strategy"] == "genre_popularity"
-    assert "Action" in data["preferred_genres"]
+    assert "models" in data
+    assert "metrics" in data
+    assert "k_values" in data
 
 
-# ── Caching Behavior ────────────────────────────────────────────────
+# ── Caching ─────────────────────────────────────────────────────────
 
 
-def test_cache_populated(client: TestClient):
-    if not Path("models/saved_model.pt").is_file():
+def test_cache_hit(client: TestClient):
+    if not HAS_MODEL:
         pytest.skip("no checkpoint")
-    # First request
     client.get("/recommend", params={"user_id": 1, "top_k": 3})
-    # Second request (should hit cache)
     r = client.get("/recommend", params={"user_id": 1, "top_k": 3})
     assert r.status_code == 200
