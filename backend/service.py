@@ -70,6 +70,7 @@ class RecommenderService:
         ) = load_movielens_items(
             settings.ml100k_dir,
             settings.bilingual_titles_path,
+            settings.tamil_movies_path,
         )
 
     def load(self) -> None:
