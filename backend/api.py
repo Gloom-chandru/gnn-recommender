@@ -503,17 +503,51 @@ def evaluation_dashboard(
 
     for model_name, metric_dicts in raw.items():
         for m in metric_dicts:
-            k = m.get("k", 10)
+            # The JSON keys are like "Precision@5", "NDCG@10" etc.
+            # Extract K from any key and normalize metric names.
+            k = m.get("k", 0)
+            precision = m.get("precision", 0)
+            recall = m.get("recall", 0)
+            ndcg = m.get("ndcg", 0)
+            hit_rate = m.get("hit_rate", 0)
+            mrr = m.get("mrr", 0)
+            map_score = m.get("map", m.get("map_score", 0))
+
+            # Parse "Metric@K" format keys
+            for key, val in m.items():
+                if "@" in key:
+                    metric_name, k_str = key.rsplit("@", 1)
+                    try:
+                        k = int(k_str)
+                    except ValueError:
+                        continue
+                    norm = metric_name.lower().replace(" ", "_")
+                    if norm in ("precision", "prec"):
+                        precision = val
+                    elif norm in ("recall", "rec"):
+                        recall = val
+                    elif norm == "ndcg":
+                        ndcg = val
+                    elif norm in ("hitrate", "hit_rate"):
+                        hit_rate = val
+                    elif norm == "mrr":
+                        mrr = val
+                    elif norm in ("map", "map_score"):
+                        map_score = val
+
+            if k == 0:
+                continue
+
             k_values_set.add(k)
             mp = MetricPoint(
                 model=model_name,
                 k=k,
-                precision=m.get("precision", 0),
-                recall=m.get("recall", 0),
-                ndcg=m.get("ndcg", 0),
-                hit_rate=m.get("hit_rate", 0),
-                mrr=m.get("mrr", 0),
-                map_score=m.get("map", m.get("map_score", 0)),
+                precision=precision or 0,
+                recall=recall or 0,
+                ndcg=ndcg or 0,
+                hit_rate=hit_rate or 0,
+                mrr=mrr or 0,
+                map_score=map_score or 0,
             )
             metrics_list.append(mp)
             if k == 10 and mp.ndcg > best_ndcg:
