@@ -2,6 +2,7 @@ import torch
 from collections import defaultdict
 from sklearn.model_selection import train_test_split
 
+from backend.config import settings
 from backend.model import GNNRec
 from backend.graph_builder import build_graph
 
@@ -13,7 +14,11 @@ def evaluate():
 
     num_nodes = x.shape[0]
     model = GNNRec(num_nodes)
-    model.load_state_dict(torch.load("models/saved_model.pt"))
+    try:
+        state = torch.load(settings.model_path, map_location="cpu", weights_only=True)
+    except TypeError:
+        state = torch.load(settings.model_path, map_location="cpu")
+    model.load_state_dict(state)
     model.eval()
 
     with torch.no_grad():
@@ -44,8 +49,8 @@ def evaluate():
         precision.append(hits / 10)
         recall.append(hits / len(user_test[u]))
 
-    print(f"📊 Precision@10: {sum(precision)/len(precision):.4f}")
-    print(f"📊 Recall@10: {sum(recall)/len(recall):.4f}")
+    print(f"Precision@10: {sum(precision)/len(precision):.4f}")
+    print(f"Recall@10: {sum(recall)/len(recall):.4f}")
 
 
 if __name__ == "__main__":

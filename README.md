@@ -1,22 +1,73 @@
-# GNN Recommendation System
+# GNN movie recommender
 
-## Features
-- Graph Neural Network (GAT)
-- Hybrid retrieval (FAISS)
-- Explainable recommendations
-- FastAPI backend
-- Streamlit UI
+Production-style demo: **Graph Attention Network (PyTorch Geometric)** on the MovieLens 100k bipartite graph, **FAISS** inner-product retrieval over **precomputed item embeddings**, plus **FastAPI** and **Streamlit**.
 
-## Run
+## Architecture
 
-### Install
-pip install -r requirements.txt
+| Layer | Choice | Why |
+|--------|--------|-----|
+| Graph encoder | 2-layer GAT | Propagates signals across users and movies |
+| Retrieval | FAISS `IndexFlatIP` + L2-normalized vectors | Sub-millisecond ANN-style search on the CPU |
+| Serving | FastAPI + lifespan hooks | One-time load: graph, weights, full forward, item index |
+| UI | Streamlit | Quick iteration; reads `API_BASE` for Docker |
 
-### Train
+Training uses a **stable BPR-style loss** (`softplus(-(pos−neg))`), **Adam @ 1e-3**, and **gradient clipping** to avoid the previous `log(sigmoid(·))` blow-ups.
+
+## Quick start (local)
+
+```bash
+python -m pip install -r requirements.txt
+# from repo root — required so `backend` imports resolve
+set PYTHONPATH=.          # Windows CMD
+# $env:PYTHONPATH = (Get-Location).Path   # PowerShell
+export PYTHONPATH=.       # macOS / Linux
+
 python backend/train.py
+python -m uvicorn backend.api:app --reload --host 127.0.0.1 --port 8000
+```
 
-### Run API
-uvicorn backend.api:app --reload
+Second terminal:
 
-### Run UI
+```bash
 streamlit run frontend/app.py
+```
+
+- API: [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)  
+- UI: [http://localhost:8501](http://localhost:8501)
+
+Optional: copy `.env.example` → `.env` to tune `CORS_ORIGINS`, `FAISS_PREFETCH_K`, `DEFAULT_TOP_K`.
+
+## Docker Compose
+
+```bash
+docker compose build
+docker compose run --rm api python backend/train.py   # first time: creates ./models
+docker compose up
+```
+
+- API: `http://localhost:8000`  
+- UI: `http://localhost:8501` (uses `API_BASE=http://api:8000`)
+
+## Evaluation
+
+```bash
+PYTHONPATH=. python backend/evaluate.py
+```
+
+## Tests & CI
+
+```bash
+PYTHONPATH=. pytest
+```
+
+GitHub Actions (`.github/workflows/ci.yml`) installs deps, runs training, then pytest.
+
+## Project layout
+
+```
+backend/     # graph_builder, model, train, service, api
+frontend/    # Streamlit app
+models/      # checkpoint (gitignored `*.pt`, keep `.gitkeep`)
+data/        # MovieLens download target (gitignored zip)
+tests/       # API contract tests
+```

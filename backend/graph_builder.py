@@ -1,41 +1,44 @@
-import pandas as pd
-import torch
-import os
-import urllib.request
 import zipfile
 
+import pandas as pd
+import torch
+import urllib.request
 
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DATA_DIR = os.path.join(BASE_DIR, "data")
+from backend.config import settings
+
+DATA_DIR = settings.data_dir
 
 
-def download_movielens():
+def download_movielens() -> None:
+    ml_dir = settings.ml100k_dir
+    if ml_dir.is_dir():
+        return
+
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    zip_path = DATA_DIR / "ml-100k.zip"
     url = "https://files.grouplens.org/datasets/movielens/ml-100k.zip"
 
-    if not os.path.exists(os.path.join(DATA_DIR, "ml-100k")):
-        os.makedirs(DATA_DIR, exist_ok=True)
+    print("Downloading MovieLens 100k...")
+    urllib.request.urlretrieve(url, zip_path)
 
-        print("📥 Downloading MovieLens dataset...")
-        urllib.request.urlretrieve(url, os.path.join(DATA_DIR, "ml-100k.zip"))
+    print("Extracting dataset...")
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        zf.extractall(DATA_DIR)
 
-        print("📦 Extracting dataset...")
-        with zipfile.ZipFile(os.path.join(DATA_DIR, "ml-100k.zip"), 'r') as zip_ref:
-            zip_ref.extractall(DATA_DIR)
-
-        print("✅ Dataset ready!")
+    print("Dataset ready.")
 
 
 def build_graph():
     download_movielens()
 
+    data_path = settings.ml100k_dir / "u.data"
     df = pd.read_csv(
-        os.path.join(DATA_DIR, "ml-100k", "u.data"),
+        data_path,
         sep="\t",
         header=None,
-        names=["user_id", "item_id", "rating", "timestamp"]
+        names=["user_id", "item_id", "rating", "timestamp"],
     )
 
-    # 🔥 Keep only positive interactions
     df = df[df["rating"] >= 4]
 
     users = df["user_id"].unique()

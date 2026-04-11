@@ -1,8 +1,11 @@
-import torch
 import random
 from collections import defaultdict
+
+import torch
+import torch.nn.functional as F
 from sklearn.model_selection import train_test_split
 
+from backend.config import settings
 from backend.graph_builder import build_graph
 from backend.model import GNNRec
 
@@ -32,12 +35,12 @@ def sample_batch(interactions, user_items, item_ids, batch_size=1024):
     return (
         torch.tensor(users),
         torch.tensor(pos_items),
-        torch.tensor(neg_items)
+        torch.tensor(neg_items),
     )
 
 
 def train():
-    print("🚀 Training started...")
+    print("Training started...")
 
     x, edge_index, user_map, item_map, df = build_graph()
 
@@ -53,9 +56,9 @@ def train():
     item_ids = list(item_map.values())
 
     model = GNNRec(x.shape[0])
-    optimizer = torch.optim.Adam(model.parameters(), lr=0.005)
+    optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
 
-    for epoch in range(20):
+    for epoch in range(30):
         model.train()
         optimizer.zero_grad()
 
@@ -69,20 +72,21 @@ def train():
         pos_emb = embeddings[pos_items]
         neg_emb = embeddings[neg_items]
 
-        loss = -torch.log(
-            torch.sigmoid(
-                (user_emb * pos_emb).sum(dim=1) -
-                (user_emb * neg_emb).sum(dim=1)
-            )
-        ).mean()
+        pos_score = (user_emb * pos_emb).sum(dim=1)
+        neg_score = (user_emb * neg_emb).sum(dim=1)
+        diff = pos_score - neg_score
+        loss = F.softplus(-diff).mean()
 
         loss.backward()
+        torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
         optimizer.step()
 
         print(f"Epoch {epoch}, Loss: {loss.item():.4f}")
 
-    torch.save(model.state_dict(), "models/saved_model.pt")
-    print("✅ Model saved successfully!")
+    out = settings.model_path
+    out.parent.mkdir(parents=True, exist_ok=True)
+    torch.save(model.state_dict(), out)
+    print(f"Model saved to {out}")
 
 
 if __name__ == "__main__":

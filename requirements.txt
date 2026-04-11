@@ -1,8 +1,21 @@
+# Core
 torch
 torch-geometric
 pandas
+numpy
+scikit-learn
+
+# API & UI
 fastapi
-uvicorn
+uvicorn[standard]
+pydantic-settings
+python-dotenv
 streamlit
-faiss-cpu
 requests
+
+# Retrieval
+faiss-cpu
+
+# Dev / CI
+httpx
+pytest
