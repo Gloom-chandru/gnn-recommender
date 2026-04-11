@@ -16,6 +16,7 @@ RUN pip install --no-cache-dir --upgrade pip && \
 
 COPY backend ./backend
 COPY frontend ./frontend
+COPY data/bilingual_titles.csv ./data/
 COPY pyproject.toml ./
 
 EXPOSE 8000 8501

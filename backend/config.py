@@ -37,6 +37,10 @@ class Settings(BaseSettings):
     def ml100k_dir(self) -> Path:
         return self.data_dir / "ml-100k"
 
+    @property
+    def bilingual_titles_path(self) -> Path:
+        return self.data_dir / "bilingual_titles.csv"
+
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
 

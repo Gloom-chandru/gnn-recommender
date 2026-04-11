@@ -11,5 +11,5 @@ def get_recommendations(user_id: int, k: int = 10):
         svc = get_recommender()
     except RuntimeError:
         svc = init_recommender()
-    rows = svc.recommend(user_id, k=k)
-    return [(i, t, s) for i, t, s, _ in rows]
+    rows = svc.recommend(user_id, k=k, lang="en")
+    return [(i, en, s) for i, en, _ta, s, _r in rows]

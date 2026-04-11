@@ -35,13 +35,20 @@ streamlit run frontend/app.py
 - API: [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)  
 - UI: [http://localhost:8501](http://localhost:8501)
 
+### Tamil + English titles
+
+- MovieLens titles stay **English** in `u.item`.
+- Optional Tamil display names live in **`data/bilingual_titles.csv`** (`item_id`, `title_ta`, UTF‑8). Add rows to cover more movies.
+- API query parameter **`lang`**: `en` | `ta` | `both` on `/recommend`, `/items/{id}`, and `/items/{id}/similar` (movie titles, genre labels, and explanation text).
+- Streamlit sidebar: choose **English**, **தமிழ்**, or **Tamil + English titles**.
+
 ### HTTP API (high level)
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| GET | `/recommend?user_id=&top_k=` | Personalized top‑k |
-| GET | `/items/{item_id}` | Title, genres, release date, `in_training_graph` |
-| GET | `/items/{item_id}/similar?top_k=` | FAISS neighbors in item embedding space |
+| GET | `/recommend?user_id=&top_k=&lang=` | Personalized top‑k (`lang=en\|ta\|both`) |
+| GET | `/items/{item_id}?lang=` | Title (both scripts), genres, `in_training_graph` |
+| GET | `/items/{item_id}/similar?top_k=&lang=` | FAISS neighbors in item embedding space |
 
 Optional: copy `.env.example` → `.env` to tune `CORS_ORIGINS`, `DEFAULT_TOP_K`.
 
