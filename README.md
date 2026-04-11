@@ -35,7 +35,7 @@ streamlit run frontend/app.py
 - API: [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)  
 - UI: [http://localhost:8501](http://localhost:8501)
 
-Optional: copy `.env.example` → `.env` to tune `CORS_ORIGINS`, `FAISS_PREFETCH_K`, `DEFAULT_TOP_K`.
+Optional: copy `.env.example` → `.env` to tune `CORS_ORIGINS`, `DEFAULT_TOP_K`.
 
 ## Docker Compose
 

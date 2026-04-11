@@ -86,6 +86,12 @@ class RecommenderService:
         with torch.no_grad():
             emb = model(edge_index)
 
+        if torch.isnan(emb).any() or torch.isinf(emb).any():
+            raise RuntimeError(
+                "Model produced NaN/Inf embeddings. Delete the checkpoint and retrain: "
+                "PYTHONPATH=. python backend/train.py"
+            )
+
         self._embeddings = emb.detach()
         self._embedding_dim = int(emb.shape[1])
 
@@ -119,7 +125,11 @@ class RecommenderService:
 
         seen = set(self._df[self._df["user_id"] == user_id]["item_id"].values)
 
-        scores, indices = self._faiss.search(user_emb, k=settings.faiss_prefetch_k)
+        # Rank all indexed items. A small prefetch (e.g. 200) often yields zero results
+        # after removing "seen" movies: the nearest neighbors are usually items the user
+        # already rated highly. ML-100k scale keeps full FlatIP cheap.
+        n_items = len(self._ordered_item_ids)
+        scores, indices = self._faiss.search(user_emb, k=n_items)
 
         out: list[tuple[int, str, float, str]] = []
         for score, faiss_row in zip(scores, indices):

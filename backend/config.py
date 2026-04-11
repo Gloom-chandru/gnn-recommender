@@ -19,7 +19,6 @@ class Settings(BaseSettings):
         "http://localhost:8501,http://127.0.0.1:8501,"
         "http://localhost:3000,http://127.0.0.1:3000"
     )
-    faiss_prefetch_k: int = 200
     default_top_k: int = 10
 
     @property
