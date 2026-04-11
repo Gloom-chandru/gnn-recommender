@@ -19,6 +19,7 @@ faiss-cpu
 
 # Evaluation & Visualization
 tabulate
+plotly
 
 # Experiment Tracking (optional)
 # tensorboard

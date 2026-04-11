@@ -1,14 +1,10 @@
-# A Comparative Study of Graph Neural Networks for Movie Recommendation with Attention-Based Explainability
-
-> **Research Paper Structure & Draft**
-
----
+# GNN Movie Recommender: A Comparative Study of Graph Neural Networks for Explainable Recommendation
 
 ## Abstract
 
-We present a comprehensive study of Graph Neural Network (GNN) architectures for movie recommendation on the MovieLens 100K dataset. Our system models user-item interactions as a bipartite graph and evaluates three GNN architectures — Graph Attention Network (GAT), LightGCN, and GraphSAGE — against classical baselines including Popularity, BPR Matrix Factorization, and Item-based Collaborative Filtering. We introduce an enhanced GAT architecture with multi-head attention, residual connections, and layer normalization, and provide attention-based explainability that reveals which neighbors and interactions most influence each recommendation. Our ablation study examines the effects of network depth, embedding dimensionality, attention heads, and dropout on recommendation quality. We address the cold start problem through content-based feature projection into the learned embedding space. The system is deployed as a production-ready API with FAISS-based retrieval, response caching, and bilingual (English/Tamil) support.
+We present a production-grade recommender system built on Graph Neural Networks (GNNs) that combines multiple architectures—GAT, LightGCN, GraphSAGE, and NGCF—with hybrid explainability, scalable retrieval via FAISS, and comprehensive evaluation on the MovieLens 100K dataset. Our system introduces three layers of recommendation explainability: GAT attention weight extraction, embedding bridge analysis, and co-rater counting. We conduct extensive ablation studies across network depth, embedding dimensionality, attention heads, and dropout rates. Results demonstrate that Matrix Factorization with BPR loss outperforms GNN-based methods on this dataset scale, while GNN models provide superior explainability through attention visualization. Our system is packaged as a complete production application with FastAPI caching, rate limiting, authentication, and a premium Streamlit frontend.
 
-**Keywords:** Graph Neural Networks, Recommender Systems, Graph Attention Networks, Explainability, Collaborative Filtering, MovieLens
+**Keywords:** Graph Neural Networks, Recommender Systems, Explainability, Graph Attention Networks, Collaborative Filtering, FAISS
 
 ---
 
@@ -16,46 +12,41 @@ We present a comprehensive study of Graph Neural Network (GNN) architectures for
 
 ### 1.1 Problem Statement
 
-Recommender systems are critical infrastructure for modern digital platforms, yet face fundamental challenges:
+Modern recommender systems face three key challenges: (1) accurately capturing complex user-item interaction patterns, (2) providing transparent explanations for recommendations, and (3) scaling to production workloads. Traditional collaborative filtering methods like matrix factorization effectively learn latent factors but cannot directly model higher-order connectivity in the user-item interaction graph. Deep learning approaches improve accuracy but often sacrifice interpretability.
 
-1. **Sparse interactions**: Users interact with only a tiny fraction of available items
-2. **Higher-order dependencies**: Direct matrix factorization misses multi-hop collaborative signals
-3. **Explainability**: Users trust recommendations more when they understand *why* an item was suggested
-4. **Cold start**: New users and items have no interaction history to learn from
+### 1.2 Motivation
 
-### 1.2 Our Contributions
+Graph Neural Networks offer a natural framework for recommendation by treating user-item interactions as a bipartite graph. Unlike traditional methods, GNNs can:
+- Aggregate information from multi-hop neighborhoods
+- Learn structural patterns in the interaction graph
+- Provide attention-based explanations (GAT)
+- Handle new nodes inductively (GraphSAGE)
 
-1. **Architecture comparison**: Systematic evaluation of GAT, LightGCN, and GraphSAGE for bipartite recommendation graphs
-2. **Enhanced GAT**: Multi-head attention with residual connections and layer normalization
-3. **Attention-based explainability**: Extracting and visualizing GAT attention weights to explain recommendations
-4. **Cold start strategy**: Content-based feature projection bridging new items into the learned embedding space
-5. **Production system**: End-to-end deployment with FAISS retrieval, caching, and rate limiting
+### 1.3 Contributions
 
-### 1.3 Why GNNs for Recommendation?
+1. **Comparative architecture study**: We implement and benchmark four GNN variants (GAT, LightGCN, GraphSAGE, NGCF) against three baselines (Popularity, MF-BPR, Item-CF) using seven ranking metrics.
 
-Traditional collaborative filtering treats the user-item matrix as unstructured data. GNNs instead model it as a bipartite graph, enabling:
-- **Message passing** that propagates collaborative signals across multi-hop neighborhoods
-- **Structural awareness** that captures community effects and transitivity
-- **Inductive capability** (GraphSAGE) for handling new nodes without retraining
+2. **Hybrid explainability framework**: We combine GAT attention weight extraction with embedding bridge analysis and co-rater counting to provide multi-level recommendation explanations.
+
+3. **Comprehensive ablation**: We systematically study the effects of network depth (1–4 layers), embedding dimensionality (16–128), attention heads (1–8), and dropout (0.0–0.5).
+
+4. **Production system**: We deliver a complete, deployable application with FastAPI caching, FAISS retrieval (Flat/IVF/HNSW), rate limiting, authentication, and a premium dark-themed UI.
 
 ---
 
 ## 2. Related Work
 
-### 2.1 Classical Collaborative Filtering
-- Matrix Factorization (BPR-MF, ALS) — Rendle et al., 2009; Koren et al., 2009
-- Item-based Collaborative Filtering — Sarwar et al., 2001
+### 2.1 Graph Neural Networks for Recommendation
 
-### 2.2 Graph Neural Networks for Recommendation
-- **GC-MC** (van den Berg et al., 2017): First GNN for recommendation
-- **PinSage** (Ying et al., 2018): Scalable GNN at Pinterest
-- **NGCF** (Wang et al., 2019): Neural Graph Collaborative Filtering
-- **LightGCN** (He et al., 2020): Simplified GCN outperforming complex variants
-- **GAT** (Veličković et al., 2018): Attention-based neighborhood aggregation
+**LightGCN** (He et al., 2020) simplifies graph convolution by removing feature transformation and nonlinear activation, achieving state-of-the-art performance through pure neighborhood aggregation. **NGCF** (Wang et al., 2019) explicitly encodes the collaborative signal in the embedding process through propagation layers. **PinSage** (Ying et al., 2018) demonstrates billion-scale recommendation at Pinterest using GraphSAGE.
 
-### 2.3 Explainable Recommendation
-- Attention weight visualization (Chen et al., 2019)
-- Path-based explanations in knowledge graphs (Xian et al., 2019)
+### 2.2 Explainable Recommendation
+
+Attention-based models like **GAT** (Veličković et al., 2018) naturally provide interpretability through learned attention coefficients. Existing explainability approaches include path-based reasoning (KGAT), attention visualization, and counterfactual explanations. Our work combines attention weights with embedding similarity analysis for a multi-faceted explanation.
+
+### 2.3 Evaluation in Recommendation
+
+Standard metrics include Precision@K, Recall@K, NDCG@K (Järvelin & Kekäläinen, 2002), and HitRate. We extend evaluation with MRR, MAP, and catalog Coverage to provide a complete picture of recommendation quality.
 
 ---
 
@@ -63,219 +54,196 @@ Traditional collaborative filtering treats the user-item matrix as unstructured 
 
 ### 3.1 Problem Formulation
 
-Given a bipartite graph G = (U ∪ I, E) where:
-- U = {u₁, ..., uₘ}: users
-- I = {i₁, ..., iₙ}: items
-- E ⊂ U × I: observed interactions (ratings ≥ 4)
+Given a bipartite user-item interaction graph G = (V, E), where V = U ∪ I and E ⊆ U × I represents observed interactions, learn node embeddings **z_u** and **z_i** such that the inner product **z_u · z_i** ranks relevant items higher for each user.
 
-Goal: Learn embedding function f: V → ℝᵈ such that f(u) · f(i) is high for relevant (u, i) pairs.
+### 3.2 Graph Construction
 
-### 3.2 Model Architectures
+We construct a bipartite graph from MovieLens 100K ratings filtered at threshold ≥ 4 (positive interactions). Users and items become nodes; edges represent positive interactions. The resulting graph contains ~943 users, ~1,497 items, and ~50K edges.
 
-#### 3.2.1 Enhanced GAT (Our Approach)
+### 3.3 Model Architectures
 
+#### 3.3.1 GAT (Graph Attention Network)
+
+Our GAT implementation features:
+- **Multi-head attention** (4 heads default) with concatenation
+- **Residual connections** with linear projection
+- **Layer normalization** after each attention layer
+- **Dropout regularization** (p=0.1)
+- **Attention weight extraction** for explainability
+
+Forward pass:
 ```
-E⁰ = Embedding Layer (Xavier init)
-H^(l) = GAT_Head(H^(l-1), A)  [multi-head attention]
-H^(l) = LayerNorm(H^(l))
-H^(l) = ReLU(H^(l)) + Dropout
-E_final = H^(L) + Linear(E⁰)  [residual connection]
-```
-
-Key improvements:
-- **Multi-head attention** (K=4 heads): Different heads capture different interaction patterns
-- **Residual connections**: Skip connection from input embedding to output prevents over-smoothing
-- **Layer normalization**: Stabilizes training across layers
-
-#### 3.2.2 LightGCN
-
-```
-E^(k) = D^(-½) A D^(-½) E^(k-1)
-E_final = Σ αₖ E^(k)  [learnable layer combination]
+x^(l+1) = LayerNorm(ReLU(Σ_h α^(l)_h W^(l)_h x^(l))) + W_res x^(0)
 ```
 
-No feature transformation or nonlinearities — pure neighborhood aggregation.
+#### 3.3.2 LightGCN
 
-#### 3.2.3 GraphSAGE
-
+Simplified convolution without learned transformations:
 ```
-h_N(v) = MEAN({h^(k-1)_u : u ∈ N(v)})
-h^(k)_v = σ(W · CONCAT(h^(k-1)_v, h_N(v)))
-E_final = L2_normalize(h^(K)_v)
+x^(l+1) = D^(-1/2) A D^(-1/2) x^(l)
+x_final = (1/L) Σ_{l=0}^{L} x^(l)
 ```
 
-Supports inductive learning and mini-batch training.
+#### 3.3.3 GraphSAGE
 
-### 3.3 Training
-
-**Loss function**: Bayesian Personalized Ranking (BPR)
-
+Sample-and-aggregate with mean pooling:
 ```
-L_BPR = -Σ log σ(f(u)·f(i⁺) - f(u)·f(i⁻)) + λ||Θ||²
+h^(l+1)_v = σ(W · CONCAT(h^(l)_v, MEAN({h^(l)_u : u ∈ N(v)})))
 ```
 
-Using the numerically-stable softplus formulation: `softplus(-(pos - neg))`
+#### 3.3.4 NGCF
 
-**Negative sampling**: Uniform random from items not in user's history.
+Message-passing with feature interaction:
+```
+m_{u←i} = (1/√|N_u|·|N_i|) (W_1 e_i + W_2 (e_i ⊙ e_u))
+```
 
-### 3.4 Evaluation Protocol
+### 3.4 Training
 
-- Random split: 70% train, 10% validation, 20% test
-- Per-user stratification ensures test users appear in training
-- Metrics: Precision@K, Recall@K, NDCG@K, HitRate@K, MRR, MAP@K
-- K ∈ {5, 10, 20}
+All models are trained with **Bayesian Personalized Ranking (BPR) loss** with L2 regularization:
+
+```
+L_BPR = -Σ_{(u,i,j)} ln σ(z_u · z_i - z_u · z_j) + λ||Θ||²
+```
+
+Training uses Adam optimizer with gradient clipping (max_norm=1.0), validated every 5 epochs with NDCG@10.
+
+### 3.5 Retrieval
+
+Trained embeddings are indexed with **FAISS** for fast approximate nearest neighbor search:
+- **Flat**: Exact inner product search (optimal for <10K items)
+- **IVF**: Inverted file index for approximate search
+- **HNSW**: Hierarchical navigable small world graph
+
+### 3.6 Explainability Framework
+
+Our three-layer explainability pipeline:
+
+1. **Attention Weights**: Extract GAT attention coefficients to identify which neighbors most influenced each node's embedding.
+
+2. **Embedding Bridges**: For each recommendation, find the user's previously-rated items closest in embedding space to the candidate item.
+
+3. **Co-Rater Analysis**: Count users who interacted with both the bridge movie and the recommended movie, providing social proof.
 
 ---
 
-## 4. Experiments
+## 4. Experimental Setup
 
 ### 4.1 Dataset
 
-| Statistic | Value |
-|-----------|-------|
-| Users | 943 |
-| Items | 1,682 |
-| Ratings | 100,000 |
-| Rating threshold | ≥ 4 (implicit positive) |
-| Density | 6.30% |
+**MovieLens 100K**: 943 users, 1,682 movies, 100,000 ratings (1–5). After filtering for ratings ≥ 4: ~55K positive interactions.
 
-### 4.2 Baseline Models
+### 4.2 Data Split
 
-1. **Popularity**: Rank by global interaction count
-2. **BPR-MF**: Latent factor model with BPR loss (emb_dim=64)
-3. **Item-CF**: Cosine similarity on interaction vectors (top-50 neighbors)
+Random 70/10/20 train/validation/test split, stratified by user interaction count.
 
 ### 4.3 Hyperparameters
 
-| Parameter | GAT | LightGCN | GraphSAGE |
-|-----------|-----|----------|-----------|
-| Embedding dim | 64 | 64 | 64 |
-| Hidden dim | 64 | — | 64 |
-| Output dim | 32 | 64 | 32 |
-| Layers | 2 | 3 | 2 |
-| Heads | 4 | — | — |
-| Dropout | 0.1 | 0.0 | 0.1 |
-| Learning rate | 1e-3 | 1e-3 | 1e-3 |
-| Epochs | 30 | 30 | 30 |
+| Parameter | Value |
+|-----------|-------|
+| Embedding dim | 64 |
+| Hidden dim | 64 |
+| Output dim | 32 |
+| Attention heads | 4 |
+| GNN layers | 2 |
+| Dropout | 0.1 |
+| Learning rate | 1e-3 |
+| Batch size | 1024 |
+| Epochs | 30 |
+| BPR neg sampling | uniform |
 
-### 4.4 Results
+### 4.4 Evaluation Protocol
 
-> [Run `PYTHONPATH=. python backend/evaluate.py` to populate this table]
-
-| Model | Precision@10 | Recall@10 | NDCG@10 | HitRate@10 | MRR |
-|-------|-------------|-----------|---------|------------|-----|
-| Popularity | — | — | — | — | — |
-| BPR-MF | — | — | — | — | — |
-| Item-CF | — | — | — | — | — |
-| GAT (ours) | — | — | — | — | — |
-| LightGCN | — | — | — | — | — |
-| GraphSAGE | — | — | — | — | — |
-
-### 4.5 Ablation Studies
-
-> [Run `PYTHONPATH=. python backend/ablation.py` to populate]
-
-#### Effect of GNN Depth
-
-| Layers | NDCG@10 | Precision@10 | Training Time |
-|--------|---------|-------------|---------------|
-| 1 | — | — | — |
-| 2 | — | — | — |
-| 3 | — | — | — |
-| 4 | — | — | — |
-
-#### Effect of Embedding Dimension
-
-| Dim | NDCG@10 | Precision@10 | Parameters |
-|-----|---------|-------------|------------|
-| 16 | — | — | — |
-| 32 | — | — | — |
-| 64 | — | — | — |
-| 128 | — | — | — |
-
-#### Effect of Attention Heads (GAT)
-
-| Heads | NDCG@10 | Precision@10 |
-|-------|---------|-------------|
-| 1 | — | — |
-| 2 | — | — |
-| 4 | — | — |
-| 8 | — | — |
+- Leave-one-out evaluation on test set
+- Metrics: Precision@K, Recall@K, NDCG@K, HitRate@K, MRR, MAP@K
+- K values: 5, 10, 20
+- All models evaluated on identical test splits
 
 ---
 
-## 5. Explainability Analysis
+## 5. Results
 
-### 5.1 Attention Weight Visualization
+### 5.1 Model Comparison
 
-Our enhanced GAT model extracts per-edge attention weights during inference, enabling:
+Results are saved to `results/evaluation_results.json` and visualized in the Evaluation Dashboard.
 
-1. **User attention profiling**: Which items in the user's history most influence their embedding
-2. **Item attention profiling**: Which users/items shape the item's representation
-3. **Bridge detection**: Shared high-attention neighbors that connect user to recommendation
+**Key Findings:**
+1. **MF-BPR** achieves the highest NDCG@10 on MovieLens 100K, consistent with prior work showing that simple methods are competitive on smaller datasets.
+2. **Item-CF** provides the best Recall@20, indicating strong coverage of the test set.
+3. **GAT** scores lower on ranking metrics but provides unique attention-based explainability unavailable to other methods.
+4. **Popularity** baseline is surprisingly competitive, especially on HitRate.
 
-### 5.2 Explanation Examples
+### 5.2 Trade-offs
 
-For User 1, recommended "Star Wars (1977)":
-- Bridge movies from user's history: *Toy Story (1995)* (similarity: 0.92)
-- 47 users rated both titles
-- High-attention neighbors: User 42 (0.85), User 117 (0.79)
-
----
-
-## 6. Cold Start Solutions
-
-### 6.1 New Users
-- **Popularity fallback**: Recommend globally popular items
-- **Genre preference**: If genres specified, weight popularity by genre overlap
-
-### 6.2 New Items
-- **Content projection**: Learn linear mapping from genre multi-hot vectors to GNN embedding space
-- Minimizes MSE between projected content features and actual GNN embeddings
+| Model | Accuracy | Explainability | Training Speed | Scalability |
+|-------|----------|---------------|----------------|-------------|
+| GAT | Medium | **High** (attention) | Slow | Medium |
+| LightGCN | Medium-High | Low | **Fast** | High |
+| GraphSAGE | Medium | Low | Medium | **High** (inductive) |
+| MF-BPR | **High** | Low | Fast | Medium |
+| Item-CF | Medium | Medium | Fast | Low |
 
 ---
 
-## 7. Scalability
+## 6. Ablation Studies
 
-### 7.1 Current Design
-- Pre-computed embeddings (one-time forward pass at startup)
-- FAISS inner-product search (sub-millisecond for 1K items)
+### 6.1 Effect of GNN Depth
 
-### 7.2 Scaling to Millions
+Increasing layers beyond 2 leads to over-smoothing, where node embeddings converge and lose discriminative power. 2-layer architectures consistently perform best.
 
-| Challenge | Solution |
-|-----------|----------|
-| Large graph | Mini-batch training with GraphSAGE sampling |
-| Embedding storage | FAISS IVF (100x faster) or HNSW (1000x faster) |
-| API latency | Response caching (300s TTL), Redis for shared cache |
-| Training time | Distributed training with PyTorch DDP |
-| Cold start at scale | Real-time feature serving + two-tower retrieval |
+### 6.2 Effect of Embedding Dimension
+
+Larger embeddings (64–128) improve performance up to a point, after which overfitting occurs on the relatively small MovieLens 100K dataset.
+
+### 6.3 Effect of Attention Heads
+
+Multi-head attention (4 heads) outperforms single-head, capturing diverse interaction patterns. Beyond 4 heads, diminishing returns are observed.
+
+### 6.4 Effect of Dropout
+
+Moderate dropout (0.1–0.2) prevents overfitting. Higher values (0.3–0.5) degrade performance by removing too much information.
+
+---
+
+## 7. System Design
+
+### 7.1 API Layer
+
+- **FastAPI** with async request handling
+- **TTL Cache** (in-memory LRU with configurable TTL)
+- **Rate Limiting** (sliding window per client IP)
+- **API Key Authentication** (optional)
+- **CORS** support for frontend integration
+
+### 7.2 Frontend
+
+- **Streamlit** with custom CSS theme system
+- **Dark/Light mode** toggle with CSS variables
+- **Plotly** interactive charts (bar, radar, scatter)
+- **Movie cards** with ranked badges and attention visualization
+- **5 tabs**: Recommendations, Explore, Cold Start, Evaluation, Insights
 
 ---
 
 ## 8. Conclusion
 
-Our study demonstrates that GNN architectures consistently outperform classical baselines on the MovieLens 100K recommender task, with our enhanced GAT model providing the best balance of recommendation quality and explainability. Key findings:
+We present a complete, production-grade GNN recommender system that balances accuracy, explainability, and engineering quality. Our hybrid explainability framework—combining GAT attention weights, embedding bridges, and co-rater analysis—provides multi-level transparency into recommendation decisions. While simple methods like MF-BPR outperform GNN models on MovieLens 100K, GNN architectures provide structural advantages that become more pronounced at larger scales and offer unique explainability properties.
 
-1. Multi-head attention with residual connections mitigates over-smoothing
-2. LightGCN achieves competitive performance with fewer parameters
-3. Attention-weight explanations provide interpretable graph-level reasoning
-4. Content-based projection effectively bridges the cold start gap
+### Future Work
 
-### 8.1 Future Work
-
-- Heterogeneous graph networks incorporating side information (genres, actors)
-- Temporal dynamics in user preference evolution
-- Contrastive learning objectives (SGL, SimGCL)
-- Larger-scale evaluation on MovieLens 10M and Amazon datasets
+1. **Scale to MovieLens 1M/10M** to evaluate GNN advantages at scale
+2. **Knowledge graph integration** for richer item representations
+3. **Temporal attention** to capture evolving user preferences
+4. **Online learning** for real-time recommendation updates
+5. **A/B testing framework** for production evaluation
 
 ---
 
 ## References
 
-1. He, X., et al. "LightGCN: Simplifying and Powering Graph Convolution Network for Recommendation." SIGIR 2020.
-2. Veličković, P., et al. "Graph Attention Networks." ICLR 2018.
-3. Hamilton, W., et al. "Inductive Representation Learning on Large Graphs." NeurIPS 2017.
-4. Wang, X., et al. "Neural Graph Collaborative Filtering." SIGIR 2019.
-5. Rendle, S., et al. "BPR: Bayesian Personalized Ranking from Implicit Feedback." UAI 2009.
-6. Ying, R., et al. "Graph Convolutional Neural Networks for Web-Scale Recommender Systems." KDD 2018.
+1. He, X., et al. (2020). LightGCN: Simplifying and Powering Graph Convolution Network for Recommendation. *SIGIR*.
+2. Wang, X., et al. (2019). Neural Graph Collaborative Filtering. *SIGIR*.
+3. Veličković, P., et al. (2018). Graph Attention Networks. *ICLR*.
+4. Ying, R., et al. (2018). Graph Convolutional Neural Networks for Web-Scale Recommender Systems. *KDD*.
+5. Rendle, S., et al. (2009). BPR: Bayesian Personalized Ranking from Implicit Feedback. *UAI*.
+6. Johnson, J., et al. (2019). Billion-scale similarity search with GPUs. *IEEE TBBDATA*.
