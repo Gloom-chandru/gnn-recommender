@@ -98,6 +98,8 @@ with col_b:
                         if st.button("Load detail & similar", key=f"detail_{iid}_{rank}"):
                             st.session_state["inspect_item_id"] = iid
                             st.session_state["inspect_api"] = api_url
+        except requests.RequestException as e:
+            st.error(f"Request failed: {e}")
 
 inspect_id = st.session_state.get("inspect_item_id")
 inspect_api = st.session_state.get("inspect_api", api_url)
