@@ -1,9 +1,10 @@
-# Core
+# Core ML
 torch
 torch-geometric
 pandas
 numpy
 scikit-learn
+scipy
 
 # API & UI
 fastapi
@@ -15,6 +16,12 @@ requests
 
 # Retrieval
 faiss-cpu
+
+# Evaluation & Visualization
+tabulate
+
+# Experiment Tracking (optional)
+# tensorboard
 
 # Dev / CI
 httpx

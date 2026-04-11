@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from collections import Counter
 from typing import Optional
 
 import pandas as pd
@@ -27,6 +28,11 @@ class RecommenderService:
     """
     Loads the graph and model once, caches all node embeddings, and serves
     retrieval with an item-only FAISS index (no full-graph forward pass per request).
+
+    Enhanced with:
+    - Support for multiple model architectures (legacy GAT + new models)
+    - Cold start recommendations via popularity + content features
+    - Configurable FAISS index backend (flat/ivf/hnsw)
     """
 
     def __init__(self) -> None:
@@ -44,6 +50,7 @@ class RecommenderService:
         self._ordered_item_ids: list[int] = []
         self._embedding_dim: int = 0
         self._item_raters: dict[int, set[int]] = {}  # item_id -> set of user_ids
+        self._popularity_ranking: list[tuple[int, int]] = []
 
     @property
     def loaded(self) -> bool:
@@ -74,6 +81,7 @@ class RecommenderService:
         )
 
     def load(self) -> None:
+        """Load graph, model, compute embeddings, and build FAISS index."""
         if self._loaded:
             return
 
@@ -92,12 +100,32 @@ class RecommenderService:
         self._df = df
         self._load_item_catalog()
 
-        model = GNNRec(num_nodes)
+        # Try loading with new model architecture, fallback to legacy
+        model = None
         try:
+            from backend.models import create_model
+            model = create_model(
+                settings.model_type,
+                num_nodes,
+                emb_dim=settings.embedding_dim,
+                hidden_dim=settings.hidden_dim,
+                out_dim=settings.output_dim,
+                num_heads=settings.num_heads,
+                num_layers=settings.num_layers,
+                dropout=settings.dropout,
+            )
             state = torch.load(path, map_location="cpu", weights_only=True)
-        except TypeError:
-            state = torch.load(path, map_location="cpu")
-        model.load_state_dict(state)
+            model.load_state_dict(state)
+            logger.info("Loaded new-architecture model (%s)", settings.model_type)
+        except (RuntimeError, TypeError, KeyError):
+            logger.info("Falling back to legacy GNNRec model...")
+            model = GNNRec(num_nodes)
+            try:
+                state = torch.load(path, map_location="cpu", weights_only=True)
+            except TypeError:
+                state = torch.load(path, map_location="cpu")
+            model.load_state_dict(state)
+
         model.eval()
 
         with torch.no_grad():
@@ -119,7 +147,16 @@ class RecommenderService:
         )
         item_emb = self._embeddings[item_rows]
 
-        self._faiss = FaissIndex(self._embedding_dim)
+        # Build configurable FAISS index
+        self._faiss = FaissIndex(
+            self._embedding_dim,
+            index_type=settings.faiss_index_type,
+            nlist=settings.faiss_nlist,
+            nprobe=settings.faiss_nprobe,
+            m=settings.faiss_m,
+            ef_construction=settings.faiss_ef_construction,
+            ef_search=settings.faiss_ef_search,
+        )
         self._faiss.build(item_emb)
 
         # Pre-compute item -> rater sets for fast co-rater lookups
@@ -131,12 +168,17 @@ class RecommenderService:
                 self._item_raters[iid] = set()
             self._item_raters[iid].add(uid)
 
+        # Build popularity ranking for cold start (cast numpy ints to Python int)
+        counts = Counter(int(x) for x in self._df["item_id"].values)
+        self._popularity_ranking = counts.most_common()
+
         self._loaded = True
         logger.info(
-            "Recommender ready: %d users, %d items, dim=%d",
+            "Recommender ready: %d users, %d items, dim=%d, faiss=%s",
             self.num_users,
             self.num_items,
             self._embedding_dim,
+            settings.faiss_index_type,
         )
 
     @staticmethod
@@ -293,6 +335,65 @@ class RecommenderService:
 
         return out
 
+    def cold_start_recommend(
+        self,
+        preferred_genres: list[str] | None = None,
+        k: int = 10,
+    ) -> list[tuple[int, str]]:
+        """Recommend items for a new user (cold start).
+
+        Uses popularity ranking, optionally filtered by genre preferences.
+
+        Args:
+            preferred_genres: Optional list of genre preferences.
+            k: Number of items to recommend.
+
+        Returns:
+            List of (item_id, reason) tuples.
+        """
+        if not self._loaded:
+            raise RuntimeError("RecommenderService.load() must be called first")
+
+        if not preferred_genres:
+            results = []
+            for iid, count in self._popularity_ranking:
+                en = self._titles_en.get(int(iid), "Unknown")
+                results.append((
+                    int(iid),
+                    f"Popular choice: '{en}' ({count} interactions in training data).",
+                ))
+                if len(results) >= k:
+                    break
+            return results
+
+        # Genre-weighted popularity
+        import numpy as np
+        preferred = set(g.lower() for g in preferred_genres)
+        scored = []
+        for iid, count in self._popularity_ranking:
+            genres = self._item_genres.get(iid, [])
+            overlap = len(set(g.lower() for g in genres) & preferred)
+            score = overlap * np.log1p(count) + 0.01 * np.log1p(count)
+            scored.append((iid, score, count))
+
+        scored.sort(key=lambda x: x[1], reverse=True)
+        results = []
+        for iid, score, count in scored[:k]:
+            iid = int(iid)
+            en = self._titles_en.get(iid, "Unknown")
+            genres = self._item_genres.get(iid, [])
+            matched = [g for g in genres if g.lower() in preferred]
+            if matched:
+                reason = (
+                    f"'{en}' — matches genres ({', '.join(matched)}) "
+                    f"and has {int(count)} interactions."
+                )
+            else:
+                reason = f"'{en}' — popular ({int(count)} interactions)."
+            results.append((iid, reason))
+
+        return results
+
     def clear(self) -> None:
         self._loaded = False
         self._edge_index = None
@@ -308,6 +409,7 @@ class RecommenderService:
         self._ordered_item_ids = []
         self._embedding_dim = 0
         self._item_raters = {}
+        self._popularity_ranking = []
 
 
 _service: Optional[RecommenderService] = None

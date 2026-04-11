@@ -1,16 +1,31 @@
 services:
   api:
-    build: .
+    build:
+      context: .
+      target: runtime
     ports:
       - "8000:8000"
     volumes:
       - ./data:/app/data
       - ./models:/app/models
+      - ./results:/app/results
     environment:
       PYTHONPATH: /app
+      MODEL_TYPE: gat
+      FAISS_INDEX_TYPE: flat
+      CACHE_TTL: 300
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    restart: unless-stopped
 
   ui:
-    build: .
+    build:
+      context: .
+      target: runtime
     command:
       [
         "streamlit",
@@ -31,4 +46,17 @@ services:
       API_BASE: http://api:8000
       PYTHONPATH: /app
     depends_on:
-      - api
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Optional: Redis cache for production
+  # redis:
+  #   image: redis:7-alpine
+  #   ports:
+  #     - "6379:6379"
+  #   volumes:
+  #     - redis_data:/data
+
+# volumes:
+#   redis_data:

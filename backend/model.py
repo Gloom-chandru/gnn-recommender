@@ -1,8 +1,20 @@
+"""
+Backward-compatible model entry point.
+
+The original ``GNNRec`` class is preserved for checkpoint loading.
+New code should import from ``backend.models`` instead.
+"""
+
 import torch
 from torch_geometric.nn import GATConv
 
 
 class GNNRec(torch.nn.Module):
+    """Original 2-layer GAT model (kept for loading legacy checkpoints).
+
+    For new training, use ``backend.models.create_model()`` instead.
+    """
+
     def __init__(self, num_nodes, emb_dim=32):
         super().__init__()
 

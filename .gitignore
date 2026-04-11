@@ -9,5 +9,10 @@ __pycache__/
 *.pt
 !models/.gitkeep
 data/ml-100k.zip
+data/ml-100k/
 ml-100k.zip
 .DS_Store
+runs/
+*.egg-info/
+dist/
+build/
