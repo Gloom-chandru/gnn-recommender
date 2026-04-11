@@ -374,6 +374,64 @@ def explain_recommendation(
     item_attn_neighbors: list[AttentionNeighbor] = []
     shared_bridges: list[dict] = []
 
+    try:
+        from backend.attention_extractor import (
+            extract_attention_weights,
+            explain_with_attention,
+        )
+        # Reload model with attention support
+        model = None
+        try:
+            from backend.models import create_model
+            from backend.config import settings as _s
+            from backend.graph_builder import build_graph as _bg
+            num_nodes_re = svc.num_users + svc.num_items
+            model = create_model(
+                _s.model_type, num_nodes_re,
+                emb_dim=_s.embedding_dim, hidden_dim=_s.hidden_dim,
+                out_dim=_s.output_dim, num_heads=_s.num_heads,
+                num_layers=_s.num_layers, dropout=_s.dropout,
+            )
+            import torch as _torch
+            state = _torch.load(_s.model_path, map_location="cpu", weights_only=True)
+            model.load_state_dict(state)
+            model.eval()
+        except Exception:
+            model = None
+
+        if model is not None and svc._edge_index is not None:
+            # Build node labels: node_idx -> "User 5" or "Toy Story (1995)"
+            inv_user = {v: k for k, v in svc._user_map.items()}
+            inv_item = {v: k for k, v in svc._item_map.items()}
+            node_labels = {}
+            for idx, uid in inv_user.items():
+                node_labels[idx] = f"User {uid}"
+            for idx, iid in inv_item.items():
+                node_labels[idx] = svc._titles_en.get(iid, f"Item {iid}")
+
+            attention_edges = extract_attention_weights(model, svc._edge_index)
+            user_node = svc._user_map.get(user_id)
+            item_node = svc._item_map.get(item_id)
+
+            if user_node is not None and item_node is not None:
+                attn_explanation = explain_with_attention(
+                    attention_edges, user_node, item_node,
+                    node_labels=node_labels, top_k=5,
+                )
+                for n in attn_explanation.get("user_top_neighbors", []):
+                    user_attn_neighbors.append(AttentionNeighbor(
+                        node_id=n["node"], label=n["label"],
+                        attention_weight=n["attention_weight"],
+                    ))
+                for n in attn_explanation.get("item_top_neighbors", []):
+                    item_attn_neighbors.append(AttentionNeighbor(
+                        node_id=n["node"], label=n["label"],
+                        attention_weight=n["attention_weight"],
+                    ))
+                shared_bridges = attn_explanation.get("shared_neighbors", [])
+    except Exception as attn_err:
+        logger.debug("Attention extraction skipped: %s", attn_err)
+
     return ExplainResponse(
         user_id=user_id,
         item_id=item_id,
