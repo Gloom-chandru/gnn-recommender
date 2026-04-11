@@ -22,6 +22,12 @@ def fetch_health(base: str):
         return None, str(e)
 
 
+def genre_pills(genres: list) -> str:
+    if not genres:
+        return "_No genre tags_"
+    return " · ".join(f"`{g}`" for g in genres)
+
+
 with st.sidebar:
     st.header("Configuration")
     api_url = st.text_input(
@@ -44,7 +50,8 @@ with st.sidebar:
 st.title("Graph neural movie recommendations")
 st.markdown(
     "Hybrid **GAT** embeddings on the user–movie graph, with **FAISS** inner-product "
-    "retrieval for fast top‑k suggestions."
+    "retrieval. Open a recommendation to see **genres**, **embedding neighbors**, and "
+    "**grounded explanations**."
 )
 
 col_a, col_b = st.columns([1, 2])
@@ -78,12 +85,49 @@ with col_b:
                 data = res.json()
                 recs = data.get("recommendations", [])
                 st.subheader(f"Top {len(recs)} for user **{data.get('user_id')}**")
+                st.session_state["last_recommendations"] = recs
+                st.session_state["last_api"] = api_url
+                st.session_state.pop("inspect_item_id", None)
+                st.session_state.pop("inspect_api", None)
+
                 for rank, rec in enumerate(recs, start=1):
-                    with st.container(border=True):
-                        st.markdown(f"**{rank}.** {rec.get('title', 'Unknown')}")
-                        st.caption(
-                            f"`item_id={rec.get('item_id')}` · similarity **{rec.get('score', 0):.4f}**"
-                        )
+                    iid = rec.get("item_id")
+                    with st.expander(f"{rank}. {rec.get('title', 'Unknown')} · id `{iid}`", expanded=False):
                         st.write(rec.get("reason", ""))
-        except requests.RequestException as e:
-            st.error(f"Request failed: {e}")
+                        st.caption(f"Similarity score: **{rec.get('score', 0):.4f}**")
+                        if st.button("Load detail & similar", key=f"detail_{iid}_{rank}"):
+                            st.session_state["inspect_item_id"] = iid
+                            st.session_state["inspect_api"] = api_url
+
+inspect_id = st.session_state.get("inspect_item_id")
+inspect_api = st.session_state.get("inspect_api", api_url)
+if inspect_id is not None:
+    st.divider()
+    st.subheader(f"Movie detail · item `{inspect_id}`")
+    try:
+        dres = requests.get(f"{inspect_api}/items/{inspect_id}", timeout=30)
+        sres = requests.get(
+            f"{inspect_api}/items/{inspect_id}/similar",
+            params={"top_k": 10},
+            timeout=30,
+        )
+        if dres.status_code != 200:
+            st.error(dres.json().get("detail", dres.text))
+        elif sres.status_code != 200:
+            st.warning(sres.json().get("detail", sres.text))
+        else:
+            detail = dres.json()
+            sim = sres.json()
+            st.markdown(f"### {detail.get('title')}")
+            st.caption(
+                f"Release: `{detail.get('release_date') or 'n/a'}` · "
+                f"In training graph: **{detail.get('in_training_graph')}**"
+            )
+            st.markdown(genre_pills(detail.get("genres") or []))
+            st.markdown("#### Similar movies (FAISS on item embeddings)")
+            for j, row in enumerate(sim.get("similar") or [], start=1):
+                with st.container(border=True):
+                    st.markdown(f"**{j}.** {row.get('title')} `id={row.get('item_id')}`")
+                    st.caption(f"score **{row.get('score', 0):.4f}** · {genre_pills(row.get('genres') or [])}")
+    except requests.RequestException as e:
+        st.error(str(e))

@@ -1,13 +1,15 @@
 def explain_recommendation(user_id: int, item_id: int) -> str:
-    """Short, user-facing explanation (graph + collaborative signal)."""
-    _ = user_id
-    return (
-        f"Movie {item_id} ranks highly because users with a similar interaction "
-        "pattern on the bipartite user–movie graph also engaged with it "
-        "(GNN propagation + similarity retrieval)."
-    )
+    """Use RecommenderService.explain_recommendation when the API is loaded."""
+    try:
+        from backend.service import get_recommender
+
+        return get_recommender().explain_recommendation(user_id, item_id)
+    except RuntimeError:
+        return (
+            "Explanation needs a loaded model. Start the API or call "
+            "RecommenderService.explain_recommendation from an initialized service."
+        )
 
 
 def explain(user_id, item_id):
-    """Backward-compatible alias."""
     return explain_recommendation(user_id, item_id)

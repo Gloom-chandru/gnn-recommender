@@ -49,3 +49,36 @@ def test_recommend_unknown_user(client: TestClient):
         pytest.skip("no checkpoint")
     r = client.get("/recommend", params={"user_id": 999_999, "top_k": 5})
     assert r.status_code == 404
+
+
+def test_item_detail(client: TestClient):
+    if not Path("models/saved_model.pt").is_file():
+        pytest.skip("no checkpoint")
+    r = client.get("/items/1")
+    assert r.status_code == 200
+    data = r.json()
+    assert data["item_id"] == 1
+    assert "title" in data
+    assert isinstance(data["genres"], list)
+    assert "in_training_graph" in data
+
+
+def test_item_similar(client: TestClient):
+    if not Path("models/saved_model.pt").is_file():
+        pytest.skip("no checkpoint")
+    r = client.get("/items/1/similar", params={"top_k": 5})
+    assert r.status_code == 200
+    data = r.json()
+    assert data["item_id"] == 1
+    assert len(data["similar"]) <= 5
+    for row in data["similar"]:
+        assert row["item_id"] != 1
+        assert "genres" in row
+        assert "score" in row
+
+
+def test_item_unknown(client: TestClient):
+    if not Path("models/saved_model.pt").is_file():
+        pytest.skip("no checkpoint")
+    r = client.get("/items/999999")
+    assert r.status_code == 404

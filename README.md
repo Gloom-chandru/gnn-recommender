@@ -35,6 +35,14 @@ streamlit run frontend/app.py
 - API: [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)  
 - UI: [http://localhost:8501](http://localhost:8501)
 
+### HTTP API (high level)
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| GET | `/recommend?user_id=&top_k=` | Personalized top‑k |
+| GET | `/items/{item_id}` | Title, genres, release date, `in_training_graph` |
+| GET | `/items/{item_id}/similar?top_k=` | FAISS neighbors in item embedding space |
+
 Optional: copy `.env.example` → `.env` to tune `CORS_ORIGINS`, `DEFAULT_TOP_K`.
 
 ## Docker Compose

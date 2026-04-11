@@ -5,14 +5,21 @@ from typing import Optional
 
 import pandas as pd
 import torch
+import torch.nn.functional as F
 
 from backend.config import settings
-from backend.explain import explain_recommendation
 from backend.faiss_index import FaissIndex
 from backend.graph_builder import build_graph
+from backend.item_metadata import load_movielens_items
 from backend.model import GNNRec
 
 logger = logging.getLogger(__name__)
+
+
+def _cosine_sim_1d(a: torch.Tensor, b: torch.Tensor) -> float:
+    a = F.normalize(a.unsqueeze(0), dim=1, eps=1e-12)
+    b = F.normalize(b.unsqueeze(0), dim=1, eps=1e-12)
+    return float((a * b).sum().item())
 
 
 class RecommenderService:
@@ -28,6 +35,8 @@ class RecommenderService:
         self._item_map: dict[int, int] = {}
         self._df: Optional[pd.DataFrame] = None
         self._titles: dict[int, str] = {}
+        self._item_genres: dict[int, list[str]] = {}
+        self._release_date: dict[int, str] = {}
         self._embeddings: Optional[torch.Tensor] = None
         self._faiss: Optional[FaissIndex] = None
         self._ordered_item_ids: list[int] = []
@@ -49,11 +58,10 @@ class RecommenderService:
     def embedding_dim(self) -> int:
         return self._embedding_dim
 
-    def _load_titles(self) -> None:
-        item_path = settings.ml100k_dir / "u.item"
-        df = pd.read_csv(item_path, sep="|", encoding="latin-1", header=None)
-        df.columns = ["item_id", "title"] + [f"col{i}" for i in range(22)]
-        self._titles = dict(zip(df["item_id"], df["title"]))
+    def _load_item_catalog(self) -> None:
+        self._titles, self._item_genres, self._release_date = load_movielens_items(
+            settings.ml100k_dir
+        )
 
     def load(self) -> None:
         if self._loaded:
@@ -72,7 +80,7 @@ class RecommenderService:
         self._user_map = user_map
         self._item_map = item_map
         self._df = df
-        self._load_titles()
+        self._load_item_catalog()
 
         num_nodes = len(user_map) + len(item_map)
         model = GNNRec(num_nodes)
@@ -112,6 +120,118 @@ class RecommenderService:
             self._embedding_dim,
         )
 
+    def item_in_graph(self, item_id: int) -> bool:
+        return item_id in self._item_map
+
+    def item_detail(self, item_id: int) -> tuple[str, list[str], str]:
+        if item_id not in self._titles:
+            raise ValueError(f"Unknown item_id={item_id}")
+        title = self._titles[item_id]
+        genres = self._item_genres.get(item_id, [])
+        rdate = self._release_date.get(item_id, "")
+        return title, genres, rdate
+
+    def similar_items(
+        self, item_id: int, k: int = 10
+    ) -> list[tuple[int, str, float, list[str]]]:
+        if not self._loaded or self._embeddings is None or self._faiss is None:
+            raise RuntimeError("RecommenderService.load() must be called first")
+        if item_id not in self._item_map:
+            raise ValueError(f"Unknown item_id={item_id} (not in training graph)")
+
+        node_idx = self._item_map[item_id]
+        query = self._embeddings[node_idx]
+
+        n_items = len(self._ordered_item_ids)
+        scores, indices = self._faiss.search(query, k=n_items)
+
+        out: list[tuple[int, str, float, list[str]]] = []
+        for score, faiss_row in zip(scores, indices):
+            if faiss_row < 0:
+                continue
+            other_id = self._ordered_item_ids[int(faiss_row)]
+            if other_id == item_id:
+                continue
+            out.append(
+                (
+                    other_id,
+                    self._titles.get(other_id, "Unknown"),
+                    float(score),
+                    list(self._item_genres.get(other_id, [])),
+                )
+            )
+            if len(out) >= k:
+                break
+        return out
+
+    def _co_rater_count(self, item_a: int, item_b: int) -> int:
+        assert self._df is not None
+        users_a = set(self._df[self._df["item_id"] == item_a]["user_id"].values)
+        users_b = set(self._df[self._df["item_id"] == item_b]["user_id"].values)
+        return len(users_a & users_b)
+
+    def _neighbor_users_for_item(self, item_id: int, k: int = 2) -> list[tuple[int, float]]:
+        """Users (raw ids) closest in embedding space among those who rated this item highly."""
+        assert self._embeddings is not None and self._df is not None
+        raters = self._df[self._df["item_id"] == item_id]["user_id"].unique()
+        if len(raters) == 0:
+            return []
+        item_emb = self._embeddings[self._item_map[item_id]]
+        scored: list[tuple[int, float]] = []
+        for uid in raters:
+            if uid not in self._user_map:
+                continue
+            ue = self._embeddings[self._user_map[uid]]
+            scored.append((int(uid), _cosine_sim_1d(item_emb, ue)))
+        scored.sort(key=lambda x: x[1], reverse=True)
+        return scored[:k]
+
+    def explain_recommendation(self, user_id: int, item_id: int) -> str:
+        assert self._embeddings is not None and self._df is not None
+
+        if item_id not in self._item_map:
+            return "This title is new to the training graph; no embedding-based bridge available."
+
+        cand_emb = self._embeddings[self._item_map[item_id]]
+        seen = self._df[self._df["user_id"] == user_id]["item_id"].values
+
+        bridge: list[tuple[float, int, str]] = []
+        for oid in seen:
+            if oid == item_id or oid not in self._item_map:
+                continue
+            oe = self._embeddings[self._item_map[oid]]
+            bridge.append((_cosine_sim_1d(cand_emb, oe), int(oid), self._titles.get(oid, "?")))
+
+        bridge.sort(key=lambda x: x[0], reverse=True)
+        top_movies = bridge[:2]
+
+        nu = self._neighbor_users_for_item(item_id, k=2)
+        nu_bits = []
+        for uid, sim in nu:
+            nu_bits.append(f"user {uid} (embedding alignment {sim:.2f})")
+
+        parts = []
+        if top_movies:
+            names = " and ".join(f"*{t}*" for _, __, t in top_movies)
+            parts.append(
+                f"Closest in **embedding space** among your highly-rated picks to {names}."
+            )
+            anchor_id, t_a = top_movies[0][1], top_movies[0][2]
+            co = self._co_rater_count(item_id, anchor_id)
+            if co > 0:
+                parts.append(
+                    f"**{co}** users in the graph also rated both this title and *{t_a}*."
+                )
+        else:
+            parts.append(
+                "Surfaced by **user–movie graph propagation** and similarity to your overall profile."
+            )
+
+        if nu_bits:
+            parts.append("Notable graph neighbors: " + "; ".join(nu_bits) + ".")
+
+        return " ".join(parts)
+
     def recommend(self, user_id: int, k: int | None = None) -> list[tuple[int, str, float, str]]:
         if not self._loaded or self._embeddings is None or self._faiss is None or self._df is None:
             raise RuntimeError("RecommenderService.load() must be called first")
@@ -125,9 +245,6 @@ class RecommenderService:
 
         seen = set(self._df[self._df["user_id"] == user_id]["item_id"].values)
 
-        # Rank all indexed items. A small prefetch (e.g. 200) often yields zero results
-        # after removing "seen" movies: the nearest neighbors are usually items the user
-        # already rated highly. ML-100k scale keeps full FlatIP cheap.
         n_items = len(self._ordered_item_ids)
         scores, indices = self._faiss.search(user_emb, k=n_items)
 
@@ -135,12 +252,12 @@ class RecommenderService:
         for score, faiss_row in zip(scores, indices):
             if faiss_row < 0:
                 continue
-            item_id = self._ordered_item_ids[int(faiss_row)]
-            if item_id in seen:
+            iid = self._ordered_item_ids[int(faiss_row)]
+            if iid in seen:
                 continue
-            title = self._titles.get(item_id, "Unknown")
-            reason = explain_recommendation(user_id, item_id)
-            out.append((item_id, title, float(score), reason))
+            title = self._titles.get(iid, "Unknown")
+            reason = self.explain_recommendation(user_id, iid)
+            out.append((iid, title, float(score), reason))
             if len(out) >= top_k:
                 break
 
@@ -153,6 +270,8 @@ class RecommenderService:
         self._item_map = {}
         self._df = None
         self._titles = {}
+        self._item_genres = {}
+        self._release_date = {}
         self._embeddings = None
         self._faiss = None
         self._ordered_item_ids = []

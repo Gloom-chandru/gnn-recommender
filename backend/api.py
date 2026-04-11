@@ -6,7 +6,14 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from backend import __version__
 from backend.config import settings
-from backend.schemas import HealthResponse, RecommendResponse, RecommendationItem
+from backend.schemas import (
+    HealthResponse,
+    ItemDetailResponse,
+    ItemSimilarResponse,
+    RecommendResponse,
+    RecommendationItem,
+    SimilarMovieItem,
+)
 from backend.service import (
     RecommenderService,
     get_recommender,
@@ -103,3 +110,47 @@ def recommend(
         for i, t, s, r in rows
     ]
     return RecommendResponse(user_id=user_id, recommendations=items)
+
+
+@app.get("/items/{item_id}", response_model=ItemDetailResponse, tags=["items"])
+def get_item(
+    item_id: int,
+    svc: RecommenderService = Depends(require_recommender),
+):
+    try:
+        title, genres, rdate = svc.item_detail(item_id)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    return ItemDetailResponse(
+        item_id=item_id,
+        title=title,
+        genres=genres,
+        release_date=rdate,
+        in_training_graph=svc.item_in_graph(item_id),
+    )
+
+
+@app.get("/items/{item_id}/similar", response_model=ItemSimilarResponse, tags=["items"])
+def get_item_similar(
+    item_id: int,
+    top_k: int = Query(10, ge=1, le=50),
+    svc: RecommenderService = Depends(require_recommender),
+):
+    try:
+        title, genres, rdate = svc.item_detail(item_id)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    try:
+        rows = svc.similar_items(item_id, k=top_k)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    similar = [
+        SimilarMovieItem(item_id=i, title=t, score=s, genres=g) for i, t, s, g in rows
+    ]
+    return ItemSimilarResponse(
+        item_id=item_id,
+        title=title,
+        genres=genres,
+        release_date=rdate,
+        similar=similar,
+    )
