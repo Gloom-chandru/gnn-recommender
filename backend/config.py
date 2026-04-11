@@ -41,6 +41,10 @@ class Settings(BaseSettings):
     def bilingual_titles_path(self) -> Path:
         return self.data_dir / "bilingual_titles.csv"
 
+    @property
+    def tamil_movies_path(self) -> Path:
+        return self.data_dir / "tamil_movies.csv"
+
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
 

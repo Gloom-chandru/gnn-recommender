@@ -98,15 +98,16 @@ with col_a:
 with col_b:
     if go:
         try:
-            res = requests.get(
-                f"{api_url}/recommend",
-                params={
-                    "user_id": int(user_id),
-                    "top_k": int(top_k),
-                    "lang": api_lang_choice,
-                },
-                timeout=60,
-            )
+            with st.spinner(ui("btn_recommend", ui_chrome) + "..."):
+                res = requests.get(
+                    f"{api_url}/recommend",
+                    params={
+                        "user_id": int(user_id),
+                        "top_k": int(top_k),
+                        "lang": api_lang_choice,
+                    },
+                    timeout=60,
+                )
             if res.status_code == 404:
                 st.warning(res.json().get("detail", "User not found"))
             elif res.status_code == 503:
@@ -153,16 +154,17 @@ if inspect_id is not None:
     st.divider()
     st.subheader(f"{ui('movie_detail', chrome_lang(inspect_lang))} `{inspect_id}`")
     try:
-        dres = requests.get(
-            f"{inspect_api}/items/{inspect_id}",
-            params={"lang": inspect_lang},
-            timeout=30,
-        )
-        sres = requests.get(
-            f"{inspect_api}/items/{inspect_id}/similar",
-            params={"top_k": 10, "lang": inspect_lang},
-            timeout=30,
-        )
+        with st.spinner(ui("btn_detail", chrome_lang(inspect_lang)) + "..."):
+            dres = requests.get(
+                f"{inspect_api}/items/{inspect_id}",
+                params={"lang": inspect_lang},
+                timeout=30,
+            )
+            sres = requests.get(
+                f"{inspect_api}/items/{inspect_id}/similar",
+                params={"top_k": 10, "lang": inspect_lang},
+                timeout=30,
+            )
         ichrome = chrome_lang(inspect_lang)
         if dres.status_code != 200:
             st.error(dres.json().get("detail", dres.text))

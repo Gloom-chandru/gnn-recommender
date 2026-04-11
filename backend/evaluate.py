@@ -8,11 +8,10 @@ from backend.graph_builder import build_graph
 
 
 def evaluate():
-    x, edge_index, user_map, item_map, df = build_graph()
+    num_nodes, edge_index, user_map, item_map, df = build_graph()
 
     _, test_df = train_test_split(df, test_size=0.2, random_state=42)
 
-    num_nodes = x.shape[0]
     model = GNNRec(num_nodes)
     try:
         state = torch.load(settings.model_path, map_location="cpu", weights_only=True)
@@ -31,20 +30,19 @@ def evaluate():
         i = item_map[row["item_id"]]
         user_test[u].add(i)
 
+    # Vectorized scoring: precompute all item embeddings as a matrix
+    item_indices = torch.tensor(sorted(item_map.values()), dtype=torch.long)
+    item_emb_matrix = embeddings[item_indices]  # (num_items, dim)
+
     precision, recall = [], []
 
     for u in user_test:
-        user_emb = embeddings[u]
+        user_emb = embeddings[u].unsqueeze(0)  # (1, dim)
+        scores = (user_emb @ item_emb_matrix.T).squeeze(0)  # (num_items,)
+        top_k_idx = scores.topk(10).indices
+        top_k = set(item_indices[top_k_idx].tolist())
 
-        scores = []
-        for i in item_map.values():
-            score = torch.dot(user_emb, embeddings[i]).item()
-            scores.append((i, score))
-
-        scores.sort(key=lambda x: x[1], reverse=True)
-        top_k = [i for i, _ in scores[:10]]
-
-        hits = len(set(top_k) & user_test[u])
+        hits = len(top_k & user_test[u])
 
         precision.append(hits / 10)
         recall.append(hits / len(user_test[u]))

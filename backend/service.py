@@ -43,6 +43,7 @@ class RecommenderService:
         self._faiss: Optional[FaissIndex] = None
         self._ordered_item_ids: list[int] = []
         self._embedding_dim: int = 0
+        self._item_raters: dict[int, set[int]] = {}  # item_id -> set of user_ids
 
     @property
     def loaded(self) -> bool:
@@ -83,14 +84,13 @@ class RecommenderService:
             )
 
         logger.info("Loading graph and model (one-time)...")
-        _, edge_index, user_map, item_map, df = build_graph()
+        num_nodes, edge_index, user_map, item_map, df = build_graph()
         self._edge_index = edge_index
         self._user_map = user_map
         self._item_map = item_map
         self._df = df
         self._load_item_catalog()
 
-        num_nodes = len(user_map) + len(item_map)
         model = GNNRec(num_nodes)
         try:
             state = torch.load(path, map_location="cpu", weights_only=True)
@@ -120,6 +120,16 @@ class RecommenderService:
 
         self._faiss = FaissIndex(self._embedding_dim)
         self._faiss.build(item_emb)
+
+        # Pre-compute item -> rater sets for fast co-rater lookups
+        self._item_raters = {}
+        for _, row in self._df.iterrows():
+            iid = int(row["item_id"])
+            uid = int(row["user_id"])
+            if iid not in self._item_raters:
+                self._item_raters[iid] = set()
+            self._item_raters[iid].add(uid)
+
         self._loaded = True
         logger.info(
             "Recommender ready: %d users, %d items, dim=%d",
@@ -157,8 +167,9 @@ class RecommenderService:
         node_idx = self._item_map[item_id]
         query = self._embeddings[node_idx]
 
-        n_items = len(self._ordered_item_ids)
-        scores, indices = self._faiss.search(query, k=n_items)
+        # Fetch k+1 to account for self-match filtering
+        fetch_k = min(k + 1, len(self._ordered_item_ids))
+        scores, indices = self._faiss.search(query, k=fetch_k)
 
         out: list[tuple[int, str, str | None, float, list[str]]] = []
         for score, faiss_row in zip(scores, indices):
@@ -177,14 +188,16 @@ class RecommenderService:
         return out
 
     def _co_rater_count(self, item_a: int, item_b: int) -> int:
-        assert self._df is not None
-        users_a = set(self._df[self._df["item_id"] == item_a]["user_id"].values)
-        users_b = set(self._df[self._df["item_id"] == item_b]["user_id"].values)
+        if self._df is None:
+            raise RuntimeError("RecommenderService.load() must be called first")
+        users_a = self._item_raters.get(item_a, set())
+        users_b = self._item_raters.get(item_b, set())
         return len(users_a & users_b)
 
     def _neighbor_users_for_item(self, item_id: int, k: int = 2) -> list[tuple[int, float]]:
-        assert self._embeddings is not None and self._df is not None
-        raters = self._df[self._df["item_id"] == item_id]["user_id"].unique()
+        if self._embeddings is None or self._df is None:
+            raise RuntimeError("RecommenderService.load() must be called first")
+        raters = self._item_raters.get(item_id, set())
         if len(raters) == 0:
             return []
         item_emb = self._embeddings[self._item_map[item_id]]
@@ -204,7 +217,8 @@ class RecommenderService:
         return display
 
     def explain_recommendation(self, user_id: int, item_id: int, lang: str | Lang = "en") -> str:
-        assert self._embeddings is not None and self._df is not None
+        if self._embeddings is None or self._df is None:
+            raise RuntimeError("RecommenderService.load() must be called first")
         lg = self._as_lang(lang)
 
         if item_id not in self._item_map:
@@ -258,8 +272,9 @@ class RecommenderService:
 
         seen = set(self._df[self._df["user_id"] == user_id]["item_id"].values)
 
-        n_items = len(self._ordered_item_ids)
-        scores, indices = self._faiss.search(user_emb, k=n_items)
+        # Fetch extra to account for filtering out seen items
+        fetch_k = min(top_k + len(seen) + 1, len(self._ordered_item_ids))
+        scores, indices = self._faiss.search(user_emb, k=fetch_k)
 
         out: list[tuple[int, str, str | None, float, str]] = []
         for score, faiss_row in zip(scores, indices):
@@ -291,6 +306,7 @@ class RecommenderService:
         self._faiss = None
         self._ordered_item_ids = []
         self._embedding_dim = 0
+        self._item_raters = {}
 
 
 _service: Optional[RecommenderService] = None
